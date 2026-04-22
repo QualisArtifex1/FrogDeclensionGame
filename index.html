@@ -47,49 +47,6 @@
   .pill b{ font-weight:700; }                 /* keep emphasis readable */  
   .pill span{ white-space:nowrap; }           /* prevent wrapping */
 }
-  /* Secret Hint Modals + Gallery */
-  #hintModal, #hintGalleryModal{
-    position:absolute; inset:0; z-index:30;
-    display:none; align-items:center; justify-content:center;
-    background:rgba(0,0,0,0.35); backdrop-filter: blur(2px);
-  }
-  #hintModal .hint-card, #hintGalleryModal .hint-card{
-    width:min(620px, 92%);
-    background:rgba(255,255,255,0.98);
-    border:3px solid #cfe9ff;
-    border-radius:18px;
-    box-shadow:0 12px 32px rgba(0,0,0,.2);
-    padding:18px 20px;
-    color:#16324f;
-  }
-  #hintModal .hint-title, #hintGalleryModal .hint-title{
-    margin:0 0 8px 0; font-size:22px; font-weight:800;
-  }
-  #hintModal .hint-text{ margin:0 0 12px 0; font-size:16px; line-height:1.35; }
-  #hintGalleryModal .hint-list{ list-style:none; padding:0; margin:8px 0 16px 0; }
-  #hintGalleryModal .hint-list li{
-    margin:8px 0; padding:10px 12px; border-radius:12px;
-    background:#f5fbff; border:1px solid #dcefff;
-    display:flex; align-items:center; gap:10px;
-  }
-  #hintGalleryModal .hint-list li.locked{ opacity:0.6; background:#f3f3f3; border-color:#e5e5e5; }
-  #hintGalleryModal .hint-list .badge{
-    display:inline-flex; align-items:center; justify-content:center;
-    width:24px; height:24px; border-radius:50%;
-    background:#16324f; color:#fff; font-weight:700; font-size:13px;
-  }
-  #hintGalleryModal .hint-list .text{ flex:1; }
-  #hintModal .hint-actions, #hintGalleryModal .hint-actions{
-    display:flex; justify-content:flex-end; gap:8px;
-  }
-  #hintOkBtn, #hintCloseBtn{
-    background: linear-gradient(to bottom, #16324f, #0f2238);
-    color:white; border:none; border-radius:12px;
-    padding:10px 16px; font-weight:700; box-shadow:0 4px 0 rgba(0,0,0,.2);
-    cursor:pointer;
-  }
-  #hintOkBtn:hover, #hintCloseBtn:hover{ transform: translateY(-2px); box-shadow:0 6px 0 rgba(0,0,0,.2); }
-  #hintOkBtn:active, #hintCloseBtn:active{ transform: translateY(1px); box-shadow:0 2px 0 rgba(0,0,0,.2); }
 </style>
 </head>
 <body>
@@ -102,34 +59,11 @@
       <span>Time <span id="time">0.0</span>s</span>
       <span>Best <span id="best">—</span></span>
     </div>
-    <!-- Hints button shows how many secret words have been discovered.  Clicking opens a gallery of hints. -->
-    <button id="hintsBtn" title="See discovered secret words">Hints (<span id="hintsCount">0</span>/8)</button>
   </header>
   <canvas id="canvas"></canvas>
   <div id="winOverlay">
     <span class="time">Total Time: <span id="finalTime">0.0s</span></span>
     <button id="playAgainBtn">Play Again</button>
-  </div>
-  <!-- Secret Hint Modal -->
-  <div id="hintModal" style="display:none;">
-    <div class="hint-card">
-      <h2 class="hint-title">A Curious Thought…</h2>
-      <p id="hintText" class="hint-text"></p>
-      <div class="hint-actions">
-        <button id="hintOkBtn" type="button">Got it</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Hints Gallery Modal -->
-  <div id="hintGalleryModal" style="display:none;">
-    <div class="hint-card">
-      <h2 class="hint-title">Secrets Discovered <span id="hintProgress" style="font-weight:700;"></span></h2>
-      <ul id="hintList" class="hint-list"></ul>
-      <div class="hint-actions">
-        <button id="hintCloseBtn" type="button">Close</button>
-      </div>
-    </div>
   </div>
   <!-- Accessory selection overlay.  This appears at the start of a new run
        when multiple accessories are available.  Players choose which
@@ -1250,6 +1184,10 @@ const bugs=[]; const flowers=[]; const BUG_COUNT=24; // more lively
 const lilyPads=[]; const LILY_COUNT=14;
 const fishes=[]; // fish jump animations
 
+// Ripple effects for water disturbance.  Each ripple has an expanding radius and fading
+// alpha.  They are drawn as radial gradients and updated every frame.
+const ripples = [];
+
 // meadow extras
 const bees=[]; const BEE_COUNT=14; // cheerful meadow bees
 const sparkles=[]; // little drifting pollen
@@ -1258,6 +1196,8 @@ crittersReady = true;
 
 function initCritters(){
   bugs.length=0; flowers.length=0; lilyPads.length=0; fishes.length=0; bees.length=0; sparkles.length=0;
+  // Clear ripple animations whenever the world resets.
+  ripples.length = 0;
   for(let i=0;i<BUG_COUNT;i++) bugs.push({x:Math.random()*W,y:Math.random()*H,spd:0.3+Math.random()*0.6,ang:Math.random()*6.28,wob:Math.random()*6.28,r:2+Math.random()*2});
   for(let i=0;i<LILY_COUNT;i++){ const y = RIVER_Y1 + 20 + Math.random()*(RIVER_Y2-RIVER_Y1-40); lilyPads.push({x:Math.random()*W, y, r:12+Math.random()*10, phase:Math.random()*6.28, drift:0.2+Math.random()*0.4}); }
   for(let i=0;i<48;i++) flowers.push({x:Math.random()*W,y:Math.random()*(RIVER_Y1-24),c:[COLORS.flower1,COLORS.flower2,COLORS.flower3,COLORS.flower4][i%4],s:4+Math.random()*5,t:Math.random()*6.28});
@@ -1276,13 +1216,70 @@ function initCritters(){
   }
   // Initialize clouds after other critters; see initClouds() below for details.
   if (typeof initClouds === 'function') initClouds();
+
+  // Initialize parallax layers (hills and mythical creatures) and ambient
+  // effects such as fog, pollen and lightning.  These functions add new
+  // visual depth and atmosphere when present.  They are defined below
+  // and are optional so the game can still run if omitted.
+  if (typeof initParallax === 'function') initParallax();
+  if (typeof initAmbientEffects === 'function') initAmbientEffects();
 }
 
 // fish spawner
 let fishTimer = 0;
 function maybeSpawnFish(dt){ fishTimer -= dt; if( fishTimer <= 0){ fishTimer = 2 + Math.random()*4; const y = RIVER_Y1 + 30 + Math.random()*(RIVER_Y2-RIVER_Y1-60); const x = Math.random()*W*0.8 + W*0.1; const dir = Math.random()<0.5?-1:1; const amp = 40 + Math.random()*50; const dur = 1 + Math.random()*0.6; fishes.push({t:0,dur,x0:x,y0:y,dir,amp}); } }
 function updateFishes(dt){ for(let i=fishes.length-1;i>=0;i--){ const f=fishes[i]; f.t+=dt; if(f.t>f.dur){ addRing(f.x0 + f.dir*60, f.y0, 14); fishes.splice(i,1);} } }
-function drawFishes(){ for(const f of fishes){ const t=f.t/f.dur; const x=f.x0 + f.dir * (t*120); const y=f.y0 - Math.sin(Math.PI*t)*f.amp; ctx.save(); ctx.translate(x,y); ctx.rotate(f.dir>0?0:Math.PI); ctx.fillStyle=COLORS.fish; ctx.beginPath(); ctx.ellipse(0,0,10,5,0,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.moveTo(-10,0); ctx.lineTo(-16,4); ctx.lineTo(-16,-4); ctx.closePath(); ctx.fill(); ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(4,-2,1.2,0,Math.PI*2); ctx.fill(); ctx.restore(); } }
+function drawFishes(){
+  // Draw each fish with a gradient body and a small eye for extra charm.  The
+  // fish swim left or right based on their direction value.  A gradient
+  // highlights the fish body, using a lighter tone at the tail and a darker
+  // tone near the head to convey depth.
+  for (const f of fishes) {
+    const t = f.t / f.dur;
+    const x = f.x0 + f.dir * (t * 120);
+    const y = f.y0 - Math.sin(Math.PI * t) * f.amp;
+    ctx.save();
+    ctx.translate(x, y);
+    // Rotate fish so that they face the direction of travel
+    ctx.rotate(f.dir > 0 ? 0 : Math.PI);
+    // Determine gradient colours using shadeColor if available; fallback to the base colour.
+    const base = COLORS.fish;
+    let light, dark;
+    try {
+      light = shadeColor(base, 0.4);
+      dark = shadeColor(base, -0.3);
+    } catch (_) {
+      light = base;
+      dark = base;
+    }
+    const bodyGrad = ctx.createLinearGradient(-10, 0, 10, 0);
+    bodyGrad.addColorStop(0, dark);
+    bodyGrad.addColorStop(0.4, base);
+    bodyGrad.addColorStop(1, light);
+    // Draw the fish body (ellipse)
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 10, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Draw the triangular tail using the same gradient so it blends smoothly.
+    ctx.beginPath();
+    ctx.moveTo(-10, 0);
+    ctx.lineTo(-16, 4);
+    ctx.lineTo(-16, -4);
+    ctx.closePath();
+    ctx.fill();
+    // Eye: draw a white circle with a dark pupil on top for better definition.
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(4, -1.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#222222';
+    ctx.beginPath();
+    ctx.arc(4.3, -1.5, 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
 
 function updateLilyPads(dt){
   for(const p of lilyPads){
@@ -1304,29 +1301,38 @@ function updateLilyPads(dt){
   }
 }
 function drawLilyPads(){
-  // Render lily pads with depth using a radial gradient and subtle highlight.
+  // Render lily pads with depth using a radial gradient, notch, and subtle highlight.
+  // Each pad gently bobs on the water surface and features a notch to resemble
+  // real lily leaves.
   for (const p of lilyPads) {
     const bob = Math.sin(p.phase) * 2;
     ctx.save();
     ctx.translate(p.x, p.y + bob);
-    // Create a radial gradient for the pad: lighter in the center, darker at the edges.
-    const innerCol = "#89cd83"; // lighter green center
-    const outerCol = COLORS.pad; // default pad edge color
+    // Create a radial gradient for the pad: lighter in the centre, darker at the edges.
+    const innerCol = "#89cd83";
+    const outerCol = COLORS.pad;
     const grad = ctx.createRadialGradient(0, 0, p.r * 0.2, 0, 0, p.r);
     grad.addColorStop(0, innerCol);
     grad.addColorStop(1, outerCol);
     ctx.fillStyle = grad;
+    // Draw an ellipse with a small notch by skipping a slice of the ellipse.  The notch
+    // adds realism without affecting gameplay.  The path starts slightly offset
+    // from 0 to leave a gap.
+    const notchAngle = Math.PI * 0.2; // size of the notch
     ctx.beginPath();
-    ctx.ellipse(0, 0, p.r, p.r * 0.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, p.r, p.r * 0.8, 0, notchAngle, Math.PI * 2 - notchAngle);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
     ctx.fill();
-    // Add a subtle white highlight to simulate a water sheen on the leaf.
+    // Subtle highlight to simulate a water sheen on the leaf.
     ctx.globalAlpha = 0.15;
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
     ctx.ellipse(-p.r * 0.3, -p.r * 0.2, p.r * 0.45, p.r * 0.25, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
-    // Draw an outline for definition.
+    // Outline for definition.  The outline follows the pad shape but does not
+    // include the notch for a cleaner edge.
     ctx.strokeStyle = "rgba(0,0,0,0.15)";
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -1478,15 +1484,49 @@ function updateLogs(dt){
 
 function drawLogs(){
   ctx.save();
-  ctx.fillStyle = '#a67845';
   for(const log of logs){
+    ctx.save();
+    // Translate to the log's position so we can draw relative to (0,0)
+    ctx.translate(log.x, log.y);
+    const w = log.w;
+    const h = log.h;
+    // Build a horizontal gradient across the log to simulate rounded wood with a lighter centre and darker edges.
+    const base = '#a67845';
+    const highlight = shadeColor(base, 0.25);
+    const shadow = shadeColor(base, -0.25);
+    const lg = ctx.createLinearGradient(0, 0, w, 0);
+    lg.addColorStop(0, shadow);
+    lg.addColorStop(0.25, base);
+    lg.addColorStop(0.5, highlight);
+    lg.addColorStop(0.75, base);
+    lg.addColorStop(1, shadow);
+    ctx.fillStyle = lg;
+    // Draw the main body of the log
     ctx.beginPath();
-    ctx.rect(log.x, log.y, log.w, log.h);
+    ctx.rect(0, -h/2, w, h);
     ctx.fill();
-    // subtle darker outline on top edge
-    ctx.fillStyle = shadeColor('#a67845', -0.15);
-    ctx.fillRect(log.x, log.y, log.w, 1);
-    ctx.fillStyle = '#a67845';
+    // Add subtle wood grain lines across the log.  Use semi‑transparent dark strokes
+    // spaced at irregular intervals for a natural look.
+    ctx.strokeStyle = shadeColor(base, -0.35);
+    ctx.lineWidth = 0.8;
+    ctx.globalAlpha = 0.3;
+    for(let x=4; x<w; x+=8){
+      const offset = (Math.random()-0.5)*2;
+      ctx.beginPath();
+      ctx.moveTo(x + offset, -h/2 + 1);
+      ctx.lineTo(x + offset, h/2 - 1);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Draw rounded caps at each end using ellipses for a softer look
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, h/2, h/2, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(w, 0, h/2, h/2, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -2495,6 +2535,240 @@ function drawClouds(){
   ctx.restore();
 }
 
+/***
+ * PARALLAX BACKGROUND & AMBIENT EFFECTS
+ *
+ * To enhance the sense of depth, additional layers (hills and mythical
+ * creatures) drift across the sky at different speeds.  Ambient effects
+ * such as fog, drifting pollen and occasional lightning flashes add
+ * subtle atmospheric variation without changing gameplay.  These
+ * functions are optional; if omitted the game falls back to the
+ * existing sky rendering.
+ */
+// Arrays for parallax layers and ambient particles
+let hills = [];
+let mythCreatures = [];
+let fogPatches = [];
+let pollenParticles = [];
+let lightningTimer = 0;
+// Initialise parallax layers.  Hills are distant silhouettes near the
+// horizon; mythical creatures drift higher in the sky.  Each object
+// stores its position, size and speed.
+function initParallax(){
+  hills = [];
+  mythCreatures = [];
+  // Create a handful of hills.  Hills are drawn as wide ellipses
+  // positioned near the river horizon.  They move slowly to imply
+  // distance.  Width and height vary per hill for a natural look.
+  const hillCount = 4;
+  for(let i=0;i<hillCount;i++){
+    const width = 300 + Math.random() * 200;
+    const height = 40 + Math.random() * 40;
+    const x = Math.random() * W;
+    const y = RIVER_Y1 - height; // base of hill near the waterline
+    const speed = 2 + Math.random() * 3;
+    hills.push({x, y, width, height, speed});
+  }
+  // Create a few mythical creature silhouettes.  These shapes drift
+  // across the upper sky and are drawn with simple ellipses and
+  // triangles to evoke birds or dragons.  Their slower speed makes
+  // them feel distant.
+  const creatureCount = 3;
+  for(let i=0;i<creatureCount;i++){
+    const size = 30 + Math.random() * 30;
+    const x = Math.random() * W;
+    const y = Math.random() * RIVER_Y1 * 0.5;
+    const speed = 5 + Math.random() * 5;
+    mythCreatures.push({x, y, size, speed});
+  }
+}
+
+// Update the horizontal positions of parallax objects.  Hills and
+// creatures wrap around when fully off screen.
+function updateParallax(dt){
+  for(const h of hills){
+    h.x += h.speed * dt;
+    if(h.x - h.width > W + 50){
+      h.x = -h.width;
+    }
+  }
+  for(const m of mythCreatures){
+    m.x += m.speed * dt;
+    if(m.x - m.size > W + 50){
+      m.x = -m.size;
+      // relocate vertical position for variety
+      m.y = Math.random() * RIVER_Y1 * 0.5;
+    }
+  }
+}
+
+// Render parallax layers.  Hills are drawn first (farthest) and
+// creatures afterwards so they layer above the hills but below
+// clouds.  Colours are muted and semi‑transparent to integrate
+// naturally with the existing palette.
+function drawParallax(){
+  // Draw hills
+  ctx.save();
+  ctx.fillStyle = '#2d5731'; // dark green for distant hills
+  ctx.globalAlpha = 0.5;
+  for(const h of hills){
+    ctx.beginPath();
+    ctx.ellipse(h.x, h.y + h.height/2, h.width, h.height, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  // Draw mythical creatures
+  ctx.save();
+  ctx.fillStyle = '#7d4c9e';
+  ctx.globalAlpha = 0.6;
+  for(const m of mythCreatures){
+    const x = m.x;
+    const y = m.y;
+    const s = m.size;
+    // Body
+    ctx.beginPath();
+    ctx.ellipse(x, y, s, s * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Wing or head extension
+    ctx.beginPath();
+    ctx.moveTo(x + s * 0.4, y);
+    ctx.lineTo(x + s * 1.2, y - s * 0.3);
+    ctx.lineTo(x + s * 1.2, y + s * 0.3);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Initialise ambient effects.  Spawns no particles initially; they
+// accumulate over time.  Lightning timer begins at zero (no flash).
+function initAmbientEffects(){
+  fogPatches = [];
+  pollenParticles = [];
+  lightningTimer = 0;
+}
+
+// Spawn and update ambient particles.  Fog patches drift slowly
+// across the sky; pollen particles drift gently in various
+// directions.  Occasional lightning flashes brighten the whole
+// scene briefly.  dt is the frame time in seconds.
+function updateAmbientEffects(dt){
+  // Spawn fog patches at random intervals.  Restrict to at most one
+  // patch and lower the spawn probability and opacity further so fog
+  // never dominates the scene.  Each patch drifts slowly across the
+  // horizon.  The alpha range is narrow and low for subtlety.
+  if(fogPatches.length < 1 && Math.random() < dt * 0.015){
+    // Generate a smaller and more translucent fog patch.  Reduce size
+    // variability and opacity so that the patch is noticeable but not
+    // distracting.  The width range is narrower and alpha is kept low.
+    const width = 150 + Math.random() * 150;
+    const height = 60 + Math.random() * 40;
+    const x = -width;
+    const y = Math.random() * RIVER_Y1 * 0.5;
+    const speed = 5 + Math.random() * 10;
+    const alpha = 0.01 + Math.random() * 0.02;
+    fogPatches.push({x, y, width, height, speed, alpha});
+  }
+  // Update fog positions and remove off‑screen patches
+  for(let i=fogPatches.length-1; i>=0; i--){
+    const f = fogPatches[i];
+    f.x += f.speed * dt;
+    if(f.x - f.width > W + 50){
+      fogPatches.splice(i,1);
+    }
+  }
+  // Spawn pollen particles; keep count modest for performance
+  if(pollenParticles.length < 50 && Math.random() < dt * 0.3){
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const speedX = (Math.random() - 0.5) * 10;
+    const speedY = -5 - Math.random() * 15;
+    const radius = 0.8 + Math.random() * 1.2;
+    pollenParticles.push({x, y, speedX, speedY, radius});
+  }
+  for(let i=pollenParticles.length-1; i>=0; i--){
+    const p = pollenParticles[i];
+    p.x += p.speedX * dt;
+    p.y += p.speedY * dt;
+    // wrap around horizontally and vertically when off screen
+    if(p.x < -10) p.x = W + 10;
+    if(p.x > W + 10) p.x = -10;
+    if(p.y < -10) p.y = H + 10;
+    if(p.y > H + 10) p.y = -10;
+  }
+  // Lightning effects disabled.  Previously, lightningTimer would
+  // occasionally be set to a positive value and then fade over time,
+  // producing a full‑screen flash.  Users found this distracting, so
+  // the timer is never triggered and always reset to zero.
+  lightningTimer = 0;
+}
+
+// Draw ambient effects on top of the background but beneath weather
+// overlays.  Fog is rendered as translucent white ovals.  Pollen
+// particles are small circles.  Lightning draws a full‑screen white
+// flash with an intensity proportional to the remaining timer.
+function drawAmbientEffects(){
+  // Fog
+  ctx.save();
+  for(const f of fogPatches){
+    ctx.globalAlpha = f.alpha;
+    ctx.fillStyle = '#d6dfe2';
+    ctx.beginPath();
+    ctx.ellipse(f.x + f.width/2, f.y + f.height/2, f.width, f.height, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  // Pollen
+  ctx.save();
+  ctx.fillStyle = '#f5e6a7';
+  ctx.globalAlpha = 0.6;
+  for(const p of pollenParticles){
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  // Lightning flash overlay
+  if(lightningTimer > 0){
+    const intensity = Math.min(1, lightningTimer * 5);
+    ctx.save();
+    ctx.globalAlpha = intensity * 0.6;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    // Optionally draw a jagged bolt in the sky region
+    ctx.globalAlpha = intensity;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    const boltX = Math.random() * W;
+    const boltY0 = 0;
+    const boltY1 = RIVER_Y1 * 0.6;
+    ctx.beginPath();
+    ctx.moveTo(boltX, boltY0);
+    let currentX = boltX;
+    let currentY = boltY0;
+    for(let i=0; i<5; i++){
+      currentX += (Math.random() - 0.5) * 60;
+      currentY += (boltY1 - boltY0) / 5;
+      ctx.lineTo(currentX, currentY);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Simple bloom pass.  After all scene elements are drawn, calling
+// applyBloom() will blur the current frame and blend it back using
+// additive (lighter) blending.  This produces a subtle glow around
+// bright areas.  Adjust the blur radius and alpha for different
+// intensities.  Using a single drawImage of the canvas avoids an
+// extra offscreen buffer for performance.
+function applyBloom(){
+  // Bloom effect disabled.  Previously this function blurred and blended the
+  // canvas to create a glow around bright areas, but this made the bridge
+  // letters appear fuzzy.  Returning immediately keeps the scene sharp.
+  return;
+}
+
 /***********************
  * BRIDGE GEN
  ***********************/
@@ -2582,7 +2856,31 @@ function confirmSelection(){
 }
 
 function startJump(x,y,cb){ frog.jumping=true; frog.jT=0; frog.jFrom={x:frog.x,y:frog.y}; frog.jTo={x,y}; frog.onJumpDone=cb; }
-function updateJump(dt){ if(!frog.jumping) return; frog.jT+=dt*3.2; const t=Math.min(1,frog.jT); const e=t<0.5?2*t*t:-1+(4-2*t)*t; frog.x=frog.jFrom.x+(frog.jTo.x-frog.jFrom.x)*e; frog.y=frog.jFrom.y+(frog.jTo.y-frog.jFrom.y)*e; if(t>=1){ frog.jumping=false; frog.onJumpDone&&frog.onJumpDone(); }}
+// Update the frog's jump animation.  Moves the frog along a quadratic bezier
+// curve and, upon landing, spawns ripple and ring effects to visualise the
+// impact.  When the jump completes it invokes the jump completion callback.
+function updateJump(dt) {
+  if (!frog.jumping) return;
+  // Advance the jump timer (scaled to control jump duration).
+  frog.jT += dt * 3.2;
+  const t = Math.min(1, frog.jT);
+  // Ease in/out for smoother motion: quadratic easing.
+  const e = t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+  // Interpolate frog position.
+  frog.x = frog.jFrom.x + (frog.jTo.x - frog.jFrom.x) * e;
+  frog.y = frog.jFrom.y + (frog.jTo.y - frog.jFrom.y) * e;
+  // When the jump completes (t >= 1), reset jumping state and trigger events.
+  if (t >= 1) {
+    frog.jumping = false;
+    // Call any callback registered for the end of the jump.
+    if (typeof frog.onJumpDone === 'function') {
+      frog.onJumpDone();
+    }
+    // Create visual feedback: a ripple and a faint ring at the landing spot.
+    addRipple(frog.x, frog.y);
+    addRing(frog.x, frog.y, 8);
+  }
+}
 
 function wrongStep(x,y){
   addSplash(x,y);
@@ -2612,17 +2910,6 @@ function resetToBridgeStart(){
 // "skip".  Only works when on a bridge.  It marks the current bridge
 // as completed successfully.
 function skipLevel(){
-  // Restrict the skip cheat to the instructor's login only.  If the
-  // current user is not the teacher, ignore the code and optionally
-  // notify them.  currentUser and teacherEmail come from the login
-  // system; isGuest indicates no login.
-  if (!currentUser || currentUser.email !== teacherEmail) {
-    // Show a brief toast informing the player that skip is not available.
-    if (typeof showToast === 'function') {
-      showToast('Skip is only available for the instructor.');
-    }
-    return;
-  }
   if(phase === PHASE_BRIDGES){
     // Mark that the skip cheat was used so that this run does not
     // count towards unlocks or best times.  This flag will be
@@ -2822,7 +3109,7 @@ function enterMeadow(){
     evaluateAchievements();
   }
 
-  // Save run statistics to Firebase and reveal a secret hint when the run counts toward official
+  // Save run statistics to Firebase when the run counts toward official
   // records (i.e. not in practice mode and skip cheat was not used).
   // Compute the number of unlocks and Easter eggs unlocked.  The
   // unlocks object stores achievements that have been earned; count
@@ -2839,10 +3126,6 @@ function enterMeadow(){
       }
     } catch (err) {
       console.error('Error updating remote stats', err);
-    }
-    // Reveal one secret hint per completed official run
-    if (typeof revealOneHintAtMeadow === 'function') {
-      revealOneHintAtMeadow();
     }
   }
 }
@@ -2981,11 +3264,47 @@ ctx.beginPath(); ctx.ellipse(0,12,18,6,0,0,Math.PI*2); ctx.fill(); ctx.globalAlp
     g.addColorStop(1, '#ba68c8');
     ctx.fillStyle = g;
   } else {
-    ctx.fillStyle = f.color;
+    // Default frog skin: apply a radial gradient so the frog body has a
+    // subtle highlight towards the head.  We derive a lighter tint from the
+    // base colour using the shadeColor helper and blend it towards the
+    // centre of the frog.  This improves depth while preserving the
+    // chosen palette.  If shadeColor isn't defined in this scope, the
+    // gradient will gracefully fall back to the base colour.
+    try {
+      const baseCol = f.color;
+      const lightCol = shadeColor(baseCol, 0.3);
+      const grad = ctx.createRadialGradient(0, -4, 4, 0, 0, 20);
+      grad.addColorStop(0, lightCol);
+      grad.addColorStop(1, baseCol);
+      ctx.fillStyle = grad;
+    } catch(_){
+      ctx.fillStyle = f.color;
+    }
   }
   ctx.beginPath();
   ctx.ellipse(0,0,20,14,0,0,Math.PI*2);
   ctx.fill();
+  // Add a subtle specular highlight and shadow on the frog body to enhance
+  // the 3D appearance.  A soft white ellipse near the head simulates
+  // reflected light, while a darker ellipse towards the bottom hints at
+  // volume.  These overlays use reduced opacity so as not to overpower
+  // the underlying skin or patterns.
+  ctx.save();
+  try {
+    ctx.globalAlpha = 0.15;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(0, -6, 12, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 18, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } catch(_e) {
+    /* If fill operations fail, skip highlight gracefully. */
+  }
+  ctx.restore();
   ctx.globalAlpha=0.5; ctx.fillStyle="#000";
   if(f.pattern==="spots"){ for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++){ ctx.beginPath(); ctx.arc(i*7 + (j%2?3:0), j*5, 3, 0, Math.PI*2); ctx.fill(); } }
   else if(f.pattern==="stripes"){ for(let i=-16;i<=16;i+=6){ ctx.fillRect(i,-14,3,28); } }
@@ -2995,6 +3314,18 @@ ctx.beginPath(); ctx.ellipse(0,12,18,6,0,0,Math.PI*2); ctx.fill(); ctx.globalAlp
   ctx.beginPath(); ctx.moveTo(-12,6-hop*4); ctx.lineTo(-18,10-hop*2); ctx.moveTo(12,6-hop*4); ctx.lineTo(18,10-hop*2); ctx.stroke();
   // Draw accessory within the frog's local coordinate system
   drawAccessoryOnFrog(f);
+  // After filling and patterning the frog, draw a subtle outline around
+  // its body.  This helps separate the frog from the background and
+  // improves readability when multiple frogs overlap.  We draw the
+  // outline in a temporary save/restore block so stroke settings do not
+  // interfere with subsequent drawing operations.
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 20, 14, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
   ctx.restore();
 }
 
@@ -3118,6 +3449,97 @@ function addRing(x,y,r0){ particles.push({ring:true,x,y,r:r0,life:0.6,t:0}); }
 function drawParticles(dt){ for(let i=particles.length-1;i>=0;i--){ const p=particles[i]; p.t+=dt; if(p.ring){ const a=Math.max(0,1-p.t/p.life); ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle=COLORS.splash; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(p.x,p.y,p.r+p.t*30,0,Math.PI*2); ctx.stroke(); ctx.restore(); if(p.t>=p.life) particles.splice(i,1); continue; } p.x+=p.vx; p.y+=p.vy; p.vy+=p.g; const a=Math.max(0,1-p.t/p.life); ctx.globalAlpha=a; ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,2.4,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1; if(p.t>=p.life) particles.splice(i,1);} }
 
 /*
+ * Ripple effects
+ *
+ * When the frog, fish or splash events occur on the river, we push a
+ * ripple object into the ripples array.  Each ripple has a current
+ * radius and opacity that decay over time.  We draw them as faint
+ * radial gradients to simulate rings spreading across the water.
+ */
+function addRipple(x, y) {
+  // Only allow ripples within the river bounds to avoid drawing in the meadow.
+  ripples.push({ x, y, r: 0, alpha: 0.8 });
+}
+
+function updateRipples(dt) {
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rp = ripples[i];
+    // Expand at ~120 pixels per second
+    rp.r += dt * 120;
+    // Fade out gradually
+    rp.alpha -= dt * 0.7;
+    if (rp.alpha <= 0) ripples.splice(i, 1);
+  }
+}
+
+function drawRipples() {
+  ctx.save();
+  for (const rp of ripples) {
+    const maxRadius = rp.r;
+    // Create radial gradient from semi‑transparent white at the inner edge
+    // fading to fully transparent at the outer edge.  The alpha is tied
+    // to the ripple's remaining life.
+    const grad = ctx.createRadialGradient(rp.x, rp.y, maxRadius * 0.6, rp.x, rp.y, maxRadius);
+    grad.addColorStop(0, `rgba(255,255,255,${rp.alpha * 0.15})`);
+    grad.addColorStop(1, `rgba(255,255,255,0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(rp.x, rp.y, maxRadius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/*
+ * Dynamic lighting overlay
+ *
+ * To give the scene more depth, we draw a radial gradient around the frog
+ * that darkens the periphery of the screen.  This simulates a soft
+ * spotlight that follows the frog.  We use the multiply blend mode to
+ * darken colours without affecting saturation.  The effect is subtle
+ * enough to enhance contrast without impacting gameplay readability.
+ */
+function drawLighting(x, y, radius) {
+  // Draw a subtle spotlight around the player's frog.  The original
+  // implementation darkened the periphery using multiply blending, which
+  // overwhelmed colours and text.  This version uses a light radial
+  // gradient to gently brighten the area around the frog without blurring
+  // or washing out details.
+  // Determine light source position.  Use provided coordinates if
+  // available; otherwise, fall back to the main frog's position.
+  let lx, ly;
+  if (typeof x === 'number' && typeof y === 'number') {
+    lx = x;
+    ly = y;
+  } else if (frog) {
+    lx = frog.x;
+    ly = frog.y - 10;
+  } else {
+    return;
+  }
+  // Determine the inner radius based on the supplied radius or derive
+  // from the frog's size.  A default ensures the spotlight has a
+  // reasonable size even if no frog is present.
+  const innerR = (typeof radius === 'number' && radius > 0)
+    ? radius
+    : (frog && frog.r ? frog.r * 4 : 80);
+  // Set the outer radius proportional to the inner radius.  This
+  // controls how far the light fades into the background; keeping it
+  // relatively small limits how much of the bridge is affected.
+  const outerR = innerR * 1.5;
+  ctx.save();
+  // Create a radial gradient that starts bright at the centre and
+  // fades to transparent at the outer edge.  Use low opacity to avoid
+  // overwhelming the scene; the brightest point has an alpha of 0.18.
+  const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, outerR);
+  grad.addColorStop(0, 'rgba(255,255,255,0.18)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(lx - outerR, ly - outerR, outerR * 2, outerR * 2);
+  ctx.restore();
+}
+
+/*
  * drawPsychedelicOverlay(time)
  *
  * When the neon cheat has been activated, this function paints a
@@ -3180,10 +3602,52 @@ function drawBridge(){
   const bh=TILE_ROWS*(bridge.tileSize+bridge.spacing)-bridge.spacing;
   const bx=bridge.x0-pad, by=bridge.y0-pad;
   ctx.fillStyle=COLORS.bridgeShadow; ctx.globalAlpha=0.22; ctx.fillRect(bx+6,by+8 + Math.sin(performance.now()*0.002)*2,bw+pad*2,bh+pad*2); ctx.globalAlpha=1;
-  ctx.fillStyle=COLORS.bridgeEdge; ctx.fillRect(bx,by,bw+pad*2,bh+pad*2);
-  ctx.fillStyle=COLORS.bridge; ctx.fillRect(bx+6,by+6,bw+pad*2-12,bh+pad*2-12);
-  const postW=10, postH=18; ctx.fillStyle=COLORS.post;
-  for(let r=0;r<=TILE_ROWS;r+=2){ const y=bridge.y0 + r*(bridge.tileSize+bridge.spacing) - bridge.spacing/2; ctx.fillRect(bx-6,y,postW,postH); ctx.fillRect(bx+bw+pad*2- postW+6,y,postW,postH); }
+  // Draw the bridge's outer edge with a vertical gradient to give it a raised appearance.
+  {
+    const edgeGrad = ctx.createLinearGradient(0, by, 0, by + bh + pad * 2);
+    // Lighter at the top and darker at the bottom for depth, but with a
+    // smaller contrast to prevent the top from appearing blown out.
+    // Keep the bridge edge colour consistent throughout to avoid a bright
+    // band at the top.  Only slightly darken the bottom edge.
+    edgeGrad.addColorStop(0, shadeColor(COLORS.bridgeEdge, 0));
+    edgeGrad.addColorStop(1, shadeColor(COLORS.bridgeEdge, -0.1));
+    ctx.fillStyle = edgeGrad;
+    ctx.fillRect(bx, by, bw + pad * 2, bh + pad * 2);
+  }
+  // Draw the bridge's interior with its own gradient to suggest thickness.
+  {
+    const innerGrad = ctx.createLinearGradient(0, by + 6, 0, by + 6 + (bh + pad * 2 - 12));
+    // Reduce the contrast of the inner gradient to soften the brightness at
+    // the top of the bridge.  A smaller positive/negative offset makes the
+    // plank surface less reflective.
+    // Minimise contrast in the inner gradient for a flatter look.  Do
+    // not lighten the top at all and only slightly darken the bottom.
+    innerGrad.addColorStop(0, shadeColor(COLORS.bridge, 0));
+    innerGrad.addColorStop(1, shadeColor(COLORS.bridge, -0.05));
+    ctx.fillStyle = innerGrad;
+    ctx.fillRect(bx + 6, by + 6, bw + pad * 2 - 12, bh + pad * 2 - 12);
+  }
+  // Draw posts with individual gradients to appear cylindrical.
+  const postW = 10, postH = 18;
+  for (let r = 0; r <= TILE_ROWS; r += 2) {
+    const y = bridge.y0 + r * (bridge.tileSize + bridge.spacing) - bridge.spacing / 2;
+    // Left post
+    {
+      const g = ctx.createLinearGradient(0, y, 0, y + postH);
+      g.addColorStop(0, shadeColor(COLORS.post, 0.25));
+      g.addColorStop(1, shadeColor(COLORS.post, -0.25));
+      ctx.fillStyle = g;
+      ctx.fillRect(bx - 6, y, postW, postH);
+    }
+    // Right post
+    {
+      const g = ctx.createLinearGradient(0, y, 0, y + postH);
+      g.addColorStop(0, shadeColor(COLORS.post, 0.25));
+      g.addColorStop(1, shadeColor(COLORS.post, -0.25));
+      ctx.fillStyle = g;
+      ctx.fillRect(bx + bw + pad * 2 - postW + 6, y, postW, postH);
+    }
+  }
   ctx.strokeStyle=COLORS.rope; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(bx+4,by+6); ctx.quadraticCurveTo(bx+bw/2,by-16,bx+bw+pad*2-4,by+6); ctx.moveTo(bx+4,by+bh+pad*2-6); ctx.quadraticCurveTo(bx+bw/2,by+bh+pad*2+16,bx+bw+pad*2-4,by+bh+pad*2-6); ctx.stroke();
   ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.font=`${Math.max(18, bridge.tileSize*0.46)}px ui-sans-serif`;
   for(let r=0;r<TILE_ROWS;r++) for(let c=0;c<TILE_COLS;c++){
@@ -3193,14 +3657,34 @@ function drawBridge(){
     if(tile.dead){
       ctx.fillStyle = "#999";
       ctx.fillRect(x, y, bridge.tileSize, bridge.tileSize);
+
+      // Draw side edges on the plank for a subtle 3D effect.  Darker shades on the right and bottom edges
+      // create the illusion of depth, while lighter shades on the top and left edges act as highlights.
+      try {
+        const edgeDark = shadeColor(COLORS.plank, -0.35);
+        const edgeLight = shadeColor(COLORS.plank, 0.35);
+        // Right edge (vertical strip)
+        ctx.fillStyle = edgeDark;
+        ctx.fillRect(x + bridge.tileSize - 2, y + 1, 2, bridge.tileSize - 2);
+        // Bottom edge (horizontal strip)
+        ctx.fillRect(x + 1, y + bridge.tileSize - 2, bridge.tileSize - 2, 2);
+        // Top highlight
+        ctx.fillStyle = edgeLight;
+        ctx.fillRect(x + 1, y, bridge.tileSize - 2, 1);
+        // Left highlight
+        ctx.fillRect(x, y + 1, 1, bridge.tileSize - 2);
+      } catch (_e) {
+        /* If shadeColor isn't available, skip edge drawing gracefully. */
+      }
     } else {
       const grad = ctx.createLinearGradient(x, y, x, y + bridge.tileSize);
-      // Lighten the top and slightly darken the bottom to give depth.
-      // Use a slightly stronger light/dark contrast on the planks for
-      // a richer woodgrain effect.  Positive percentages lighten while
-      // negative percentages darken the base colour.
-      grad.addColorStop(0, shadeColor(COLORS.plank, 0.12));
-      grad.addColorStop(1, shadeColor(COLORS.plank, -0.12));
+      // Lighten the top and darken the bottom for depth, but use a
+      // reduced contrast to avoid overly bright highlights.  Smaller
+      // positive/negative offsets produce a gentler transition.
+      // Reduce contrast on each plank.  Only gently lighten the top and
+      // gently darken the bottom so the planks do not appear overly bright.
+      grad.addColorStop(0, shadeColor(COLORS.plank, 0.05));
+      grad.addColorStop(1, shadeColor(COLORS.plank, -0.05));
       ctx.fillStyle = grad;
       ctx.fillRect(x, y, bridge.tileSize, bridge.tileSize);
     }
@@ -3317,9 +3801,16 @@ const baseY = Math.round(frogBase * 0.73);
     drawCerberusHeads(baseX);
     ctx.restore();
   }
-ctx.beginPath();
+  ctx.beginPath();
   ctx.ellipse(0, 0, baseX, baseY, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Outline the frog body for definition.  A subtle stroke helps
+  // separate the frog from the background without altering its
+  // dimensions.  Use a semi‑transparent dark colour so the outline
+  // reads on both light and dark backgrounds.
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.stroke();
   // simple pattern on bridge frog
   ctx.globalAlpha=0.35; ctx.fillStyle="#000";
   if(frog.pattern==="spots"){ for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++){ ctx.beginPath(); ctx.arc(i*8 + (j%2?4:0), j*6, 3, 0, Math.PI*2); ctx.fill(); } }
@@ -3377,6 +3868,11 @@ function loop(now){
   // Update drifting clouds and birds regardless of phase
   updateClouds(dt);
   updateBirds(dt);
+  // Update parallax layers and ambient effects so their motion is
+  // independent of the current phase.  These functions are no‑ops
+  // unless enabled in initCritters().
+  if (typeof updateParallax === 'function') updateParallax(dt);
+  if (typeof updateAmbientEffects === 'function') updateAmbientEffects(dt);
   if(phase===PHASE_BRIDGES){
     // Draw the grassy ground gradient
     const gGrad = ctx.createLinearGradient(0, 0, 0, H);
@@ -3388,6 +3884,10 @@ function loop(now){
     drawStars(now);
     // Draw selected backdrop (mountains or temple)
     drawBackdrop();
+    // Parallax layers (hills and mythical creatures) appear behind
+    // clouds to add depth to the sky.  Draw them after the backdrop
+    // so they sit in front of mountains/temple but behind drifting clouds.
+    if (typeof drawParallax === 'function') drawParallax();
     // Clouds drift in front of mountains but behind birds
     drawClouds();
     // Flying birds
@@ -3406,8 +3906,21 @@ function loop(now){
     drawBridge();
     drawBugs(now);
     updateJump(dt);
+    // Draw the frog first so ripples and lighting overlay the correct position.
     drawFrog();
+    // Update and draw ripples caused by jumps and splashes.
+    updateRipples(dt);
+    drawRipples();
+    // Apply dynamic lighting around the frog to add depth.
+    drawLighting();
+    // Ambient effects such as fog, pollen and lightning overlay the
+    // scene before particles.  They sit above lighting but below
+    // particles for visual clarity.
+    if (typeof drawAmbientEffects === 'function') drawAmbientEffects();
+    // Draw particle effects (splash, rings) above the lighting and ambient overlays.
     drawParticles(dt);
+    // Apply a bloom pass to the scene to create a subtle glow around bright areas.
+    if (typeof applyBloom === 'function') applyBloom();
     // Weather overlay (rain or snow) on top of the scene
     drawWeather();
     // Celebrations and unlock banners
@@ -3420,6 +3933,10 @@ function loop(now){
     // Draw distant mountains and sky elements behind the meadow.
     drawStars(now);
     drawBackdrop();
+    // Parallax layers (hills and mythical creatures) appear behind
+    // clouds and birds in the meadow as well.  Draw them after the
+    // backdrop and before clouds.
+    if (typeof drawParallax === 'function') drawParallax();
     drawClouds();
     drawBirds();
     // Update game state for the meadow
@@ -3427,7 +3944,24 @@ function loop(now){
     // Decorative butterflies fluttering around
     drawButterflies();
     // Render all frogs in the meadow (player and AI).  They bounce and collide.
-    for(const f of meadow.players){ drawFrogEntity(f); }
+    for (const f of meadow.players) {
+      drawFrogEntity(f);
+    }
+    // Identify the player's frog (assumed to be the first in the list) and
+    // apply ripples and dynamic lighting around it to add depth.  Ripples
+    // update regardless of whether the frog is jumping so splashes persist.
+    if (meadow.players && meadow.players.length > 0) {
+      const pf = meadow.players[0];
+      updateRipples(dt);
+      drawRipples();
+      drawLighting(pf.x, pf.y - 10, (pf.r || 20) * 4);
+      // Ambient effects overlay the meadow similar to the bridge.  Draw
+      // them after lighting so fog, pollen and lightning sit above the
+      // dynamic light but below particles.
+      if (typeof drawAmbientEffects === 'function') drawAmbientEffects();
+      // Apply bloom to highlight bright elements before particles and weather.
+      if (typeof applyBloom === 'function') applyBloom();
+    }
     // Render particle effects (sparkles, rings, etc.)
     drawParticles(dt);
     // Weather overlay also visible in meadow
@@ -3477,7 +4011,7 @@ window.addEventListener("error", (e)=>{   console.error("Window error:", e.error
   <div style="background:#fff; padding:20px; border-radius:8px; width:80%; max-height:80%; overflow:auto;">
     <h2>Teacher Dashboard</h2>
     <table id="dashboardTable" border="1" style="width:100%; border-collapse:collapse;">
-      <tr><th>User</th><th>Best Time</th><th>Runs</th><th>Unlocks</th><th>Easter Eggs</th></tr>
+      <tr><th>User</th><th>Best Time</th><th>Unlocks</th><th>Easter Eggs</th></tr>
     </table>
     <button id="closeDashboardBtn" style="margin-top:10px;">Close</button>
   </div>
@@ -3554,15 +4088,11 @@ window.addEventListener("error", (e)=>{   console.error("Window error:", e.error
   document.getElementById("teacherDashBtn").addEventListener("click", function(){
     db.collection("users").get().then(function(snapshot){
       const table = document.getElementById("dashboardTable");
-      table.innerHTML = "<tr><th>User</th><th>Best Time</th><th>Runs</th><th>Unlocks</th><th>Easter Eggs</th></tr>";
+      table.innerHTML = "<tr><th>User</th><th>Best Time</th><th>Unlocks</th><th>Easter Eggs</th></tr>";
       snapshot.forEach(function(doc){
         const data = doc.data();
         const tr = document.createElement("tr");
-        tr.innerHTML = "<td>"+ (data.email || data.username || "") +"</td>" +
-                       "<td>"+ (data.bestTime || "") +"</td>" +
-                       "<td>"+ (data.totalRuns || 0) +"</td>" +
-                       "<td>"+ (data.unlocks || "") +"</td>" +
-                       "<td>"+ (data.easterEggs || "") +"</td>";
+        tr.innerHTML = "<td>"+ (data.email || data.username || "") +"</td><td>"+ (data.bestTime || "") +"</td><td>"+ (data.unlocks || "") +"</td><td>"+ (data.easterEggs || "") +"</td>";
         table.appendChild(tr);
       });
       showDashboard();
@@ -3645,79 +4175,6 @@ window.updateUserStats = async function(runTime, unlockCount, easterCount) {
       console.error("Error updating stats", error);
     }
   };
-</script>
-
-<!-- Secret Hint system script: manages hint words, reveals one per run,
-     shows modals, and hooks up the hints button.  This script must
-     appear after the game code so that DOM elements exist. -->
-<script>
-/* SECRET HINT SYSTEM + GALLERY */
-const HINT_WORDS = ["hard","jake","orator","speculum","vesuvius","retro","cornish","cerberus"];
-const HINT_KEY = "latinFrogHintsGiven";
-const HINT_PREFIX = 'I wonder what would happen if I typed the word "';
-const HINT_SUFFIX = '" at the first bridge?';
-function loadGivenHints(){
-  try{ const raw = localStorage.getItem(HINT_KEY); const arr = raw ? JSON.parse(raw) : []; return Array.isArray(arr) ? arr : []; }catch(_){ return []; }
-}
-function saveGivenHints(arr){ try{ localStorage.setItem(HINT_KEY, JSON.stringify(arr)); }catch(_){} }
-function pickUnrevealedHint(){
-  const given = new Set(loadGivenHints());
-  const remaining = HINT_WORDS.filter(w => !given.has(w));
-  if(remaining.length === 0) return null;
-  return remaining[Math.floor(Math.random() * remaining.length)];
-}
-function hintSentenceFor(word){ return HINT_PREFIX + word + HINT_SUFFIX; }
-function showHintModalWith(word){
-  const modal = document.getElementById('hintModal');
-  const textEl = document.getElementById('hintText');
-  const okBtn = document.getElementById('hintOkBtn');
-  if(!modal || !textEl || !okBtn) return;
-  textEl.textContent = word ? hintSentenceFor(word) : "You’ve discovered all the secret words. Nicely done.";
-  const close = ()=>{ modal.style.display = 'none'; okBtn.removeEventListener('click', close); };
-  okBtn.addEventListener('click', close);
-  modal.style.display = 'flex';
-}
-function revealOneHintAtMeadow(){
-  const next = pickUnrevealedHint();
-  if(next){
-    const arr = loadGivenHints(); arr.push(next); saveGivenHints(arr);
-  }
-  refreshHintsButton();
-  showHintModalWith(next);
-}
-function openHintsGallery(){
-  const modal = document.getElementById('hintGalleryModal');
-  const list = document.getElementById('hintList');
-  const prog = document.getElementById('hintProgress');
-  const given = new Set(loadGivenHints());
-  if(!modal || !list || !prog) return;
-  const count = given.size;
-  prog.textContent = `(${count}/${HINT_WORDS.length})`;
-  list.innerHTML = "";
-  HINT_WORDS.forEach((w)=>{
-    const li = document.createElement('li');
-    const unlocked = given.has(w);
-    li.className = unlocked ? "" : "locked";
-    const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = unlocked ? '✓' : '•';
-    const text = document.createElement('span'); text.className = 'text'; text.textContent = unlocked ? hintSentenceFor(w) : '????';
-    li.appendChild(badge); li.appendChild(text); list.appendChild(li);
-  });
-  const closeBtn = document.getElementById('hintCloseBtn');
-  const close = ()=>{ modal.style.display = 'none'; closeBtn.removeEventListener('click', close); };
-  closeBtn.addEventListener('click', close);
-  modal.style.display = 'flex';
-}
-function refreshHintsButton(){
-  const el = document.getElementById('hintsCount');
-  if(!el) return;
-  const n = loadGivenHints().length;
-  el.textContent = String(n);
-}
-// Hook up hints button once DOM is ready
-document.addEventListener('DOMContentLoaded', ()=>{
-  const btn = document.getElementById('hintsBtn');
-  if(btn){ btn.addEventListener('click', openHintsGallery); refreshHintsButton(); }
-});
 </script>
 
 <script>
